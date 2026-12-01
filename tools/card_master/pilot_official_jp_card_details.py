@@ -18,7 +18,7 @@ BASE_URL = "https://www.pokemon-card.com"
 DETAIL_URL = BASE_URL + "/card-search/details.php/card/{card_id}/regu/all"
 USER_AGENT = "PokecaManager-card-master-pilot/1.0 (careful sequential research)"
 PRODUCT_PATH = re.compile(r"/(?:products?/|ex/|special/|event/)", re.I)
-PRODUCT_LABEL = re.compile(r"(拡張パック|強化拡張パック|コンセプトパック|ハイクラスパック|スターター|デッキ|商品|セット|BOX|ボックス|パック)", re.I)
+PRODUCT_LABEL = re.compile(r"(拡張パック|強化拡張パック|コンセプトパック|ハイクラスパック|スターター|デッキ|プロモ|商品|セット|BOX|ボックス|パック)", re.I)
 CAMPAIGN_LABEL = re.compile(r"(キャンペーン|発売記念|campaign)", re.I)
 ILLUSTRATOR_QUERY = re.compile(r"(?:[?&])(?:regulation_illust|illust)=", re.I)
 
@@ -206,7 +206,7 @@ def main() -> int:
         "image_url", "image_set_code_candidate", "rarity_code_candidate",
         "official_detail_url", "left_box_text"])
     write_csv(out / "card_products_pilot.csv", products, [
-        "official_card_id", "product_name", "product_url", "link_path"])
+        "official_card_id", "product_name", "product_url", "normalized_url", "link_path"])
     write_csv(out / "card_campaigns_pilot.csv", campaigns, [
         "official_card_id", "campaign_name", "campaign_url", "link_path"])
     write_csv(out / "needs_review_pilot.csv", reviews, [
