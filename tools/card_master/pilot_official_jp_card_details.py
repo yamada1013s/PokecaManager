@@ -20,6 +20,13 @@ USER_AGENT = "PokecaManager-card-master-pilot/1.0 (careful sequential research)"
 PRODUCT_PATH = re.compile(r"/(?:products?/|ex/|special/|event/)", re.I)
 PRODUCT_LABEL = re.compile(r"(拡張パック|強化拡張パック|コンセプトパック|ハイクラスパック|スターター|デッキ|プロモ|キャンペーン|商品|セット|BOX|ボックス|パック)", re.I)
 
+# Official card numbers include ordinary numeric denominators (008 / 096)
+# and promotional set codes (178 / BW-P). Do not require digits on both sides.
+CARD_NUMBER = re.compile(
+    r"(?<![A-Z0-9])(\d{1,3}\s*/\s*(?:\d{1,3}|[A-Z]{1,5}(?:-[A-Z0-9]{1,5})?))(?![A-Z0-9])",
+    re.I,
+)
+
 
 def clean(value: str) -> str:
     return re.sub(r"\s+", " ", value or "").strip()
@@ -31,8 +38,8 @@ def parse_card(card_id: str, html: str) -> tuple[dict, list[dict], list[str]]:
     name = clean(h1.get_text(" ", strip=True)) if h1 else ""
     left = soup.select_one(".LeftBox")
     left_text = clean(left.get_text(" ", strip=True)) if left else ""
-    number_match = re.search(r"(?<!\d)(\d{1,3}\s*/\s*\d{1,3})(?!\d)", left_text)
-    number = clean(number_match.group(1)) if number_match else ""
+    number_match = CARD_NUMBER.search(left_text)
+    number = re.sub(r"\s*/\s*", " / ", number_match.group(1)) if number_match else ""
 
     image = None
     for img in soup.find_all("img"):
@@ -53,6 +60,8 @@ def parse_card(card_id: str, html: str) -> tuple[dict, list[dict], list[str]]:
             rarity = match.group(1).rsplit(".", 1)[0]
             break
 
+    # Keep every distinct candidate link. A card may be associated with more
+    # than one product/page; do not collapse these relationships into one set.
     products = []
     seen = set()
     for a in soup.find_all("a", href=True):
@@ -76,6 +85,7 @@ def parse_card(card_id: str, html: str) -> tuple[dict, list[dict], list[str]]:
         "official_card_id": card_id,
         "card_name_ja": name,
         "card_number": number,
+        "card_number_status": "found" if number else "not_found_in_left_box",
         "image_url": image or "",
         "image_set_code_candidate": set_code,
         "rarity_code_candidate": rarity,
@@ -86,13 +96,17 @@ def parse_card(card_id: str, html: str) -> tuple[dict, list[dict], list[str]]:
     if not name:
         review.append("card_name_missing")
     if not number:
+        # This is a review status, not proof that the source data is invalid:
+        # some cards (for example basic Energy) may have no printed card number.
         review.append("card_number_missing_or_exception")
     if not image:
         review.append("card_image_missing")
     if not set_code:
         review.append("image_set_code_missing")
     if len(products) == 0:
-        review.append("product_link_not_found")
+        # No link on the detail page does not mean the card has no product
+        # association; it means this page did not expose a candidate link.
+        review.append("product_link_not_found_on_detail_page")
     elif len(products) > 1:
         review.append("multiple_product_links_review")
     return card, products, review
@@ -164,8 +178,8 @@ def main() -> int:
             })
 
     write_csv(out / "cards_pilot.csv", cards, [
-        "official_card_id", "card_name_ja", "card_number", "image_url",
-        "image_set_code_candidate", "rarity_code_candidate",
+        "official_card_id", "card_name_ja", "card_number", "card_number_status",
+        "image_url", "image_set_code_candidate", "rarity_code_candidate",
         "official_detail_url", "left_box_text"])
     write_csv(out / "card_products_pilot.csv", products, [
         "official_card_id", "product_name", "product_url", "link_path"])
