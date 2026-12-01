@@ -108,6 +108,86 @@ def main() -> int:
 
     (out / "rendered_body.txt").write_text(body_text, encoding="utf-8")
     (out / "rendered_page.html").write_text(html, encoding="utf-8")
+    # Build a short, human-readable report so the full artifact never needs to
+    # be pasted into chat. Inspect only the one page and scripts already captured.
+    keyword_patterns = [
+        r"収録商品", r"収録", r"商品名", r"商品", r"card[_-]?product",
+        r"product[_-]?(?:id|name|list|data)?", r"expansion", r"series",
+        r"card[_-]?id", r"details\\.php", r"resultAPI",
+    ]
+    report_sections: list[str] = [
+        "# Official card page investigation report",
+        "",
+        f"- Card ID: {args.card_id}",
+        f"- Page: {url}",
+        f"- Title: {title}",
+        f"- Navigation error: {navigation_error or 'none'}",
+        f"- Captured same-origin scripts: {len(list(script_dir.glob('*.js')))}",
+        f"- Captured XHR/fetch responses: {len([e for e in events if e.get('resource_type') in ('xhr', 'fetch')])}",
+        "",
+        "## Rendered page text: product-related lines",
+    ]
+
+    body_lines = body_text.splitlines()
+    body_hits = [(i, line.strip()) for i, line in enumerate(body_lines)
+                 if any(re.search(p, line, re.IGNORECASE) for p in keyword_patterns)]
+    if body_hits:
+        for i, line in body_hits[:30]:
+            report_sections.append(f"- L{i + 1}: {line[:240]}")
+    else:
+        report_sections.append("- No matching product/card relationship terms found in rendered body text.")
+
+    report_sections.extend(["", "## HTML / JavaScript source matches"])
+    source_files = [out / "rendered_page.html", *sorted(script_dir.glob("*.js"))]
+    source_hits = 0
+    for source_path in source_files:
+        if not source_path.exists():
+            continue
+        source = source_path.read_text(encoding="utf-8", errors="replace")
+        hits_for_file = []
+        for pattern in keyword_patterns:
+            for match in re.finditer(pattern, source, re.IGNORECASE):
+                start = max(0, match.start() - 140)
+                end = min(len(source), match.end() + 220)
+                snippet = re.sub(r"\\s+", " ", source[start:end]).strip()
+                if snippet not in hits_for_file:
+                    hits_for_file.append(snippet)
+                if len(hits_for_file) >= 8:
+                    break
+            if len(hits_for_file) >= 8:
+                break
+        if hits_for_file:
+            report_sections.append(f"### {source_path.name}")
+            for snippet in hits_for_file:
+                report_sections.append(f"- `{snippet[:420]}`")
+                source_hits += 1
+
+    if source_hits == 0:
+        report_sections.append("- No matching terms found in captured HTML or JavaScript.")
+
+    report_sections.extend(["", "## Network response summary"])
+    api_events = [e for e in events if e.get("resource_type") in ("xhr", "fetch")]
+    if api_events:
+        for event in api_events[:25]:
+            report_sections.append(
+                f"- {event.get('method')} {event.get('status')} "
+                f"{event.get('url')} "
+                f"(type={event.get('content_type')}, body={event.get('body_file', 'not saved')})"
+            )
+    else:
+        report_sections.append("- No XHR/fetch responses were observed.")
+
+    report_sections.extend([
+        "",
+        "## Interpretation guardrails",
+        "- A matching word or URL is only a lead, not proof of a card-to-product relationship.",
+        "- Product relationships must be verified from explicit product IDs/names linked to this card ID.",
+        "- This report covers exactly one detail page; it does not establish historical completeness.",
+    ])
+    report_text = "\\n".join(report_sections) + "\\n"
+    (out / "investigation_report.md").write_text(report_text, encoding="utf-8")
+    print("\\n" + report_text)
+
     result = {
         "card_id": args.card_id,
         "page_url": url,
