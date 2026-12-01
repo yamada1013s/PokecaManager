@@ -113,7 +113,7 @@ def main() -> int:
     keyword_patterns = [
         r"収録商品", r"収録", r"商品名", r"商品", r"card[_-]?product",
         r"product[_-]?(?:id|name|list|data)?", r"expansion", r"series",
-        r"card[_-]?id", r"details\\.php", r"resultAPI",
+        r"card[_-]?id", r"details\.php", r"resultAPI",
     ]
     report_sections: list[str] = [
         "# Official card page investigation report",
@@ -149,7 +149,7 @@ def main() -> int:
             for match in re.finditer(pattern, source, re.IGNORECASE):
                 start = max(0, match.start() - 140)
                 end = min(len(source), match.end() + 220)
-                snippet = re.sub(r"\\s+", " ", source[start:end]).strip()
+                snippet = re.sub(r"\s+", " ", source[start:end]).strip()
                 if snippet not in hits_for_file:
                     hits_for_file.append(snippet)
                 if len(hits_for_file) >= 8:
@@ -184,9 +184,9 @@ def main() -> int:
         "- Product relationships must be verified from explicit product IDs/names linked to this card ID.",
         "- This report covers exactly one detail page; it does not establish historical completeness.",
     ])
-    report_text = "\\n".join(report_sections) + "\\n"
+    report_text = "\n".join(report_sections) + "\n"
     (out / "investigation_report.md").write_text(report_text, encoding="utf-8")
-    print("\\n" + report_text)
+    print("\n" + report_text)
 
     result = {
         "card_id": args.card_id,
