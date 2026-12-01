@@ -7,7 +7,7 @@ import requests
 from pilot_official_jp_card_details import DETAIL_URL, USER_AGENT, parse_card, write_csv
 
 FIELDS = {
- "cards.csv":["official_card_id","card_name_ja","card_number","card_number_status","image_url","image_set_code_candidate","rarity_code_candidate","official_detail_url","left_box_text"],
+ "cards.csv":["official_card_id","card_name_ja","card_number","card_number_status","legacy_card_code","legacy_card_code_status","image_url","image_set_code_candidate","rarity_code_candidate","official_detail_url","left_box_text"],
  "card_products.csv":["official_card_id","product_name","product_url","normalized_url","link_path"],
  "card_campaigns.csv":["official_card_id","campaign_name","campaign_url","link_path"],
  "card_purchase_links.csv":["official_card_id","purchase_link_name","purchase_url","normalized_url","link_path"],
@@ -28,6 +28,11 @@ def merge(old,new,keys):
     rows={}
     for row in old+new: rows[tuple(str(row.get(k,"")) for k in keys)]=row
     return list(rows.values())
+
+def remove_resolved_errors(errors, fetch_status):
+    """Drop historical error records for IDs whose latest checkpoint status is fetched."""
+    fetched = {r.get("official_card_id", "") for r in fetch_status if r.get("status") == "fetched"}
+    return [r for r in errors if r.get("official_card_id", "") not in fetched]
 
 def load_ids(path):
     with path.open(encoding="utf-8-sig",newline="") as f:
@@ -83,7 +88,11 @@ def main():
              "review_flags":";".join(flags),"product_link_count":len(products),"official_detail_url":card["official_detail_url"]})
         new["card_fetch_status.csv"].append({"official_card_id":card_id,"status":"fetched"})
         next_index=start+offset+1
-    for name,fields in FIELDS.items(): write_csv(out/name,merge(data[name],new[name],KEYS[name]),fields)
+    merged = {name: merge(data[name], new[name], KEYS[name]) for name in FIELDS}
+    # A successful retry supersedes a stale error row retained in the checkpoint.
+    merged["extraction_errors.csv"] = remove_resolved_errors(
+        merged["extraction_errors.csv"], merged["card_fetch_status.csv"])
+    for name,fields in FIELDS.items(): write_csv(out/name,merged[name],fields)
     progress={"total_ids":len(ids),"next_index":next_index,"ids_sha256":digest,
       "last_batch_start_index":start,"last_batch_end_index_exclusive":next_index,
       "last_batch_requested":len(batch),"last_batch_fetched":len(new["cards.csv"]),
