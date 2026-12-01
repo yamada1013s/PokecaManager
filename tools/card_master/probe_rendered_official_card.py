@@ -32,7 +32,9 @@ def main() -> int:
 
     out = Path(args.output_dir)
     response_dir = out / "network_responses"
+    script_dir = out / "official_scripts"
     response_dir.mkdir(parents=True, exist_ok=True)
+    script_dir.mkdir(parents=True, exist_ok=True)
     events: list[dict] = []
     url = BASE_URL.format(card_id=quote(args.card_id))
 
@@ -41,7 +43,13 @@ def main() -> int:
         page = browser.new_page()
         def record_response(response):
             request = response.request
-            if request.resource_type not in ("xhr", "fetch"):
+            is_api = request.resource_type in ("xhr", "fetch")
+            is_official_script = (
+                request.resource_type == "script"
+                and response.url.startswith("https://www.pokemon-card.com/")
+                and response.url.split("?", 1)[0].lower().endswith(".js")
+            )
+            if not (is_api or is_official_script):
                 return
             item = {
                 "url": response.url,
@@ -52,7 +60,12 @@ def main() -> int:
             }
             try:
                 body = response.body()
-                if len(body) <= MAX_RESPONSE_BYTES and any(
+                if is_official_script and len(body) <= 2_000_000:
+                    name = hashlib.sha256(response.url.encode("utf-8")).hexdigest()[:16] + ".js"
+                    (script_dir / name).write_bytes(body)
+                    item["body_file"] = "official_scripts/" + name
+                    item["body_bytes"] = len(body)
+                elif len(body) <= MAX_RESPONSE_BYTES and any(
                     kind in item["content_type"].lower()
                     for kind in ("json", "text", "javascript", "xml", "html")
                 ):
@@ -102,6 +115,7 @@ def main() -> int:
         "navigation_error": navigation_error,
         "wait_ms": args.wait_ms,
         "xhr_fetch_responses": events,
+        "official_script_files": [e for e in events if e.get("resource_type") == "script"],
         "resource_entries": resources,
         "scope_note": "One official detail page only. No parallel card-page requests. Investigation only; no master CSV or Android assets are modified.",
     }
