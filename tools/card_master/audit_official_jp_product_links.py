@@ -34,6 +34,8 @@ def normalize_url(url: str) -> str:
 
 def classify(label: str, href: str) -> str:
     value = f"{label} {href}"
+    if re.search(r"(?:[?&])(?:regulation_illust|illust)=", href, re.I):
+        return "illustrator_search"
     if re.search(r"キャンペーン|発売記念|campaign", value, re.I):
         return "campaign"
     if re.search(r"プロモ|promo", value, re.I):
