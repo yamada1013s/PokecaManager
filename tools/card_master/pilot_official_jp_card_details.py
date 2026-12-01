@@ -48,6 +48,10 @@ def parse_card(card_id: str, html: str) -> tuple[dict, list[dict], list[dict], l
     left_text = clean(left.get_text(" ", strip=True)) if left else ""
     number_match = CARD_NUMBER.search(left_text)
     number = re.sub(r"\s*/\s*", " / ", number_match.group(1)) if number_match else ""
+    # DP-era cards may show a DPBP identifier instead of a modern collector number.
+    # Keep this legacy identifier in its own field; it is not a card number.
+    legacy_match = re.search(r"\b(DPBP\s*#\s*[A-Z0-9-]+)", left_text, re.I)
+    legacy_code = re.sub(r"\s+", "", legacy_match.group(1)).upper() if legacy_match else ""
 
     image = None
     for img in soup.find_all("img"):
@@ -120,7 +124,9 @@ def parse_card(card_id: str, html: str) -> tuple[dict, list[dict], list[dict], l
         "official_card_id": card_id,
         "card_name_ja": name,
         "card_number": number,
-        "card_number_status": "found" if number else "not_found_in_left_box",
+        "card_number_status": "found" if number else ("legacy_identifier_only" if legacy_code else "not_found_in_left_box"),
+        "legacy_card_code": legacy_code,
+        "legacy_card_code_status": "found" if legacy_code else "not_found_in_left_box",
         "image_url": image or "",
         "image_set_code_candidate": set_code,
         "rarity_code_candidate": rarity,
@@ -130,7 +136,7 @@ def parse_card(card_id: str, html: str) -> tuple[dict, list[dict], list[dict], l
     review = []
     if not name:
         review.append("card_name_missing")
-    if not number:
+    if not number and not legacy_code:
         # This is a review status, not proof that the source data is invalid:
         # some cards (for example basic Energy) may have no printed card number.
         review.append("card_number_missing_or_exception")
@@ -216,7 +222,7 @@ def main() -> int:
 
     write_csv(out / "cards_pilot.csv", cards, [
         "official_card_id", "card_name_ja", "card_number", "card_number_status",
-        "image_url", "image_set_code_candidate", "rarity_code_candidate",
+        "legacy_card_code", "legacy_card_code_status", "image_url", "image_set_code_candidate", "rarity_code_candidate",
         "official_detail_url", "left_box_text"])
     write_csv(out / "card_products_pilot.csv", products, [
         "official_card_id", "product_name", "product_url", "normalized_url", "link_path"])

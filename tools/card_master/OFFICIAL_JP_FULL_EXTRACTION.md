@@ -23,7 +23,7 @@ This separate workflow fetches official detail pages in bounded sequential batch
 4. The next run resumes at `progress.json`'s `next_index`. If an ID failed, it was not advanced and will be retried.
 
 ## Output files
-- `cards.csv`: canonical card rows.
+- `cards.csv`: canonical card rows. `card_number` stores a printed collector number only; `legacy_card_code` stores a separate historical identifier such as `DPBP#269`. A legacy code is never copied into `card_number`.
 - `card_products.csv`: candidate product/deck links, not confirmed printing relationships.
 - `card_campaigns.csv` and `card_purchase_links.csv`: separate relationship types.
 - `needs_review.csv`: missing or ambiguous fields.
@@ -32,7 +32,7 @@ This separate workflow fetches official detail pages in bounded sequential batch
 - `raw_html_batch/`: raw HTML for the latest batch only.
 
 ## Interpretation caveats
-The 23,640 discovered IDs are the current result of the official listing discovery; this does not independently prove that every historical, discontinued, or promotional card appears in that listing. Missing card numbers can be legitimate exceptions (such as basic Energy). Missing product links do not prove no product association exists. Image folder codes and product-page links remain candidates until independently validated. Do not import these outputs into the Android app until extraction, reconciliation, and manual audit are complete.
+The 23,640 discovered IDs are the current result of the official listing discovery; this does not independently prove that every historical, discontinued, or promotional card appears in that listing. Missing card numbers can be legitimate exceptions (such as basic Energy). A card with a legacy identifier such as `DPBP#269` is marked `legacy_identifier_only`; that identifier is preserved separately and is not treated as a collector number. Missing product links do not prove no product association exists. Image folder codes and product-page links remain candidates until independently validated. Do not import these outputs into the Android app until extraction, reconciliation, and manual audit are complete.
 
 ## Tests
 ```bash
