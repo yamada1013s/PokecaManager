@@ -12,8 +12,8 @@ the static HTML fetched by the existing sequential extractor.
 4. Run once and download `official-rendered-page-probe`.
 
 The probe visits exactly one detail page. It records the rendered body text,
-rendered HTML, resource URLs, and XHR/fetch response metadata and small text/JSON
-bodies (up to 1 MB each). It does not visit a list of cards, change the master,
+rendered HTML, resource URLs, XHR/fetch response metadata and small text/JSON
+bodies (up to 1 MB each), plus same-origin JavaScript source files (up to 2 MB each). It does not visit a list of cards, change the master,
 or modify Android assets.
 
 ## What to inspect
@@ -21,6 +21,7 @@ or modify Android assets.
 - `rendered_body.txt`: whether the three known product names appear after rendering.
 - `probe_summary.json`: XHR/fetch request URLs and response metadata.
 - `network_responses/`: captured small text/JSON response bodies.
+- `official_scripts/`: captured same-origin JavaScript files, including `detail.js` when loaded.
 - `rendered_page.html`: final DOM after the wait.
 
 A captured endpoint is only a candidate source. Before using it for extraction,
