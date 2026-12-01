@@ -20,6 +20,7 @@ USER_AGENT = "PokecaManager-card-master-pilot/1.0 (careful sequential research)"
 PRODUCT_PATH = re.compile(r"/(?:products?/|ex/|special/|event/)", re.I)
 PRODUCT_LABEL = re.compile(r"(拡張パック|強化拡張パック|コンセプトパック|ハイクラスパック|スターター|デッキ|プロモ|商品|セット|BOX|ボックス|パック)", re.I)
 CAMPAIGN_LABEL = re.compile(r"(キャンペーン|発売記念|campaign)", re.I)
+PURCHASE_LABEL = re.compile(r"(購入はこちら|購入する|購入|オンラインショップ|販売ページ)", re.I)
 ILLUSTRATOR_QUERY = re.compile(r"(?:[?&])(?:regulation_illust|illust)=", re.I)
 
 def normalize_url(url: str) -> str:
@@ -39,7 +40,7 @@ def clean(value: str) -> str:
     return re.sub(r"\s+", " ", value or "").strip()
 
 
-def parse_card(card_id: str, html: str) -> tuple[dict, list[dict], list[dict], list[str]]:
+def parse_card(card_id: str, html: str) -> tuple[dict, list[dict], list[dict], list[dict], list[str]]:
     soup = BeautifulSoup(html, "html.parser")
     h1 = soup.find("h1")
     name = clean(h1.get_text(" ", strip=True)) if h1 else ""
@@ -71,15 +72,26 @@ def parse_card(card_id: str, html: str) -> tuple[dict, list[dict], list[dict], l
     # Deduplicate equivalent product URLs while retaining the first source label.
     products = []
     campaigns = []
+    purchases = []
     seen_products = set()
     seen_campaigns = set()
+    seen_purchases = set()
     for a in soup.find_all("a", href=True):
         label = clean(a.get_text(" ", strip=True))
         href = (a.get("href") or "").strip()
         url = urljoin(BASE_URL, href)
         if not label or ILLUSTRATOR_QUERY.search(href):
             continue
-        if CAMPAIGN_LABEL.search(label) or CAMPAIGN_LABEL.search(href):
+        # Purchase destinations are separate from campaigns and product relationships.
+        if PURCHASE_LABEL.search(label) and ("購入" in label or "pokemoncenter-online.com" in url.lower()):
+            key = normalize_url(url)
+            if key not in seen_purchases:
+                seen_purchases.add(key)
+                purchases.append({"official_card_id": card_id, "purchase_link_name": label,
+                                  "purchase_url": url, "normalized_url": key, "link_path": href})
+            continue
+        # utm_campaign is a tracking parameter, not evidence of a campaign.
+        if CAMPAIGN_LABEL.search(label):
             key = normalize_url(url)
             if key not in seen_campaigns:
                 seen_campaigns.add(key)
@@ -132,7 +144,7 @@ def parse_card(card_id: str, html: str) -> tuple[dict, list[dict], list[dict], l
         review.append("product_link_not_found_on_detail_page")
     elif len(products) > 1:
         review.append("multiple_product_links_review")
-    return card, products, campaigns, review
+    return card, products, campaigns, purchases, review
 
 
 def write_csv(path: Path, rows: list[dict], fields: list[str]) -> None:
@@ -169,7 +181,7 @@ def main() -> int:
     session = requests.Session()
     session.headers.update({"User-Agent": USER_AGENT,
                             "Accept": "text/html,application/xhtml+xml"})
-    cards, products, campaigns, reviews = [], [], [], []
+    cards, products, campaigns, purchases, reviews = [], [], [], [], []
     errors = []
     for index, card_id in enumerate(sample_ids):
         if index:
@@ -188,10 +200,11 @@ def main() -> int:
         response.encoding = response.apparent_encoding or response.encoding
         html = response.text
         (raw_dir / f"{card_id}.html").write_text(html, encoding="utf-8")
-        card, card_products, card_campaigns, flags = parse_card(card_id, html)
+        card, card_products, card_campaigns, card_purchases, flags = parse_card(card_id, html)
         cards.append(card)
         products.extend(card_products)
         campaigns.extend(card_campaigns)
+        purchases.extend(card_purchases)
         if flags:
             reviews.append({
                 "official_card_id": card_id,
@@ -209,6 +222,8 @@ def main() -> int:
         "official_card_id", "product_name", "product_url", "normalized_url", "link_path"])
     write_csv(out / "card_campaigns_pilot.csv", campaigns, [
         "official_card_id", "campaign_name", "campaign_url", "link_path"])
+    write_csv(out / "card_purchase_links_pilot.csv", purchases, [
+        "official_card_id", "purchase_link_name", "purchase_url", "normalized_url", "link_path"])
     write_csv(out / "needs_review_pilot.csv", reviews, [
         "official_card_id", "card_name_ja", "review_flags",
         "product_link_count", "official_detail_url"])
@@ -218,6 +233,7 @@ def main() -> int:
         "sampled_ids": sample_ids,
         "product_relationship_rows": len(products),
         "campaign_relationship_rows": len(campaigns),
+        "purchase_link_rows": len(purchases),
         "needs_review_rows": len(reviews),
         "errors": errors,
         "request_policy": "Sequential; >=3 seconds between requests; no concurrency; stop on HTTP 403/429",
