@@ -10,7 +10,7 @@ class ParseCardTests(unittest.TestCase):
         <div class="LeftBox">008 / 096 No.272 イラストレーター Test</div>
         <img alt="ルンパッパ" src="/assets/images/card_images/large/DPt1-B/021079_P_RUNPAPPA.jpg">
         """
-        card, products, review = parse_card("21079", html)
+        card, products, campaigns, review = parse_card("21079", html)
         self.assertEqual(card["card_name_ja"], "ルンパッパ")
         self.assertEqual(card["card_number"], "008 / 096")
         self.assertEqual(card["card_number_status"], "found")
@@ -23,7 +23,7 @@ class ParseCardTests(unittest.TestCase):
         <div class="LeftBox">178 / BW-P No.626 イラストレーター Test</div>
         <img alt="バッフロン" src="/assets/images/card_images/large/BWP/028366_P_BAFFURON.jpg">
         """
-        card, _, review = parse_card("28366", html)
+        card, _, _, review = parse_card("28366", html)
         self.assertEqual(card["card_number"], "178 / BW-P")
         self.assertEqual(card["card_number_status"], "found")
         self.assertNotIn("card_number_missing_or_exception", review)
@@ -33,10 +33,31 @@ class ParseCardTests(unittest.TestCase):
         <h1>基本草エネルギー</h1>
         <div class="LeftBox">基本草エネルギー イラストレーター Test</div>
         """
-        card, _, review = parse_card("1", html)
+        card, _, _, review = parse_card("1", html)
         self.assertEqual(card["card_number"], "")
         self.assertEqual(card["card_number_status"], "not_found_in_left_box")
         self.assertIn("card_number_missing_or_exception", review)
+
+    def test_illustrator_search_link_is_not_a_product(self):
+        html = """
+        <h1>ルンパッパ</h1>
+        <div class="LeftBox">イラストレーター
+          <a href="/card-search/index.php?regulation_illust=all&illust=Kagemaru%20Himeno">Kagemaru Himeno</a>
+        </div>
+        """
+        _, products, campaigns, _ = parse_card("21079", html)
+        self.assertEqual(products, [])
+        self.assertEqual(campaigns, [])
+
+    def test_campaign_is_separate_from_product(self):
+        html = """
+        <h1>バッフロン</h1>
+        <a href="/card-search/index.php?regulation_detail=all&pg=10305">「プラズマゲイル」発売記念キャンペーン</a>
+        """
+        _, products, campaigns, _ = parse_card("28366", html)
+        self.assertEqual(products, [])
+        self.assertEqual(len(campaigns), 1)
+        self.assertIn("キャンペーン", campaigns[0]["campaign_name"])
 
     def test_multiple_product_links_are_preserved(self):
         html = """
@@ -46,9 +67,11 @@ class ParseCardTests(unittest.TestCase):
         <a href="/ex/svm">スタートデッキ Generations</a>
         <a href="/ex/svm/">スタートデッキGenerations</a>
         """
-        card, products, review = parse_card("46567", html)
-        self.assertEqual(len(products), 2)
-        self.assertIn("multiple_product_links_review", review)
+        card, products, campaigns, review = parse_card("46567", html)
+        self.assertEqual(len(products), 1)
+        self.assertEqual(products[0]["normalized_url"], "https://www.pokemon-card.com/ex/svm")
+        self.assertNotIn("multiple_product_links_review", review)
+        self.assertEqual(campaigns, [])
         self.assertEqual({p["official_card_id"] for p in products}, {"46567"})
 
 
