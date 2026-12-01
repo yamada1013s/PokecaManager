@@ -19,7 +19,7 @@ or modify Android assets.
 ## What to inspect
 
 - `rendered_body.txt`: whether the three known product names appear after rendering.
-- `probe_summary.json`: XHR/fetch request URLs and response metadata.
+- `investigation_report.md`: compact, automatically generated findings. The same report is printed in the Actions log, so you can share only this short text (or a screenshot) instead of the ZIP.\n- `probe_summary.json`: XHR/fetch request URLs and response metadata.
 - `network_responses/`: captured small text/JSON response bodies.
 - `official_scripts/`: captured same-origin JavaScript files, including `detail.js` when loaded.
 - `rendered_page.html`: final DOM after the wait.
