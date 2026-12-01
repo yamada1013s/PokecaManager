@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""One-page Playwright probe for product data rendered on official card detail pages.
+
+This is an investigation tool, not a bulk scraper. It visits exactly one card
+page per run and records rendered text plus XHR/fetch response metadata.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+from pathlib import Path
+from urllib.parse import quote
+
+from playwright.sync_api import sync_playwright
+
+BASE_URL = "https://www.pokemon-card.com/card-search/details.php/card/{card_id}/regu/all"
+MAX_RESPONSE_BYTES = 1_000_000
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--card-id", default="1000")
+    parser.add_argument("--output-dir", default="build/official-rendered-page-probe")
+    parser.add_argument("--wait-ms", type=int, default=8000)
+    args = parser.parse_args()
+    if not args.card_id.isdigit():
+        parser.error("--card-id must be numeric")
+    if not 1000 <= args.wait_ms <= 15000:
+        parser.error("--wait-ms must be between 1000 and 15000")
+
+    out = Path(args.output_dir)
+    response_dir = out / "network_responses"
+    response_dir.mkdir(parents=True, exist_ok=True)
+    events: list[dict] = []
+    url = BASE_URL.format(card_id=quote(args.card_id))
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        def record_response(response):
+            request = response.request
+            if request.resource_type not in ("xhr", "fetch"):
+                return
+            item = {
+                "url": response.url,
+                "method": request.method,
+                "resource_type": request.resource_type,
+                "status": response.status,
+                "content_type": response.headers.get("content-type", ""),
+            }
+            try:
+                body = response.body()
+                if len(body) <= MAX_RESPONSE_BYTES and any(
+                    kind in item["content_type"].lower()
+                    for kind in ("json", "text", "javascript", "xml", "html")
+                ):
+                    suffix = ".json" if "json" in item["content_type"].lower() else ".txt"
+                    name = hashlib.sha256(response.url.encode("utf-8")).hexdigest()[:16] + suffix
+                    (response_dir / name).write_bytes(body)
+                    item["body_file"] = "network_responses/" + name
+                    item["body_bytes"] = len(body)
+                else:
+                    item["body_bytes"] = len(body)
+                    item["body_saved"] = False
+            except Exception as exc:
+                item["body_error"] = type(exc).__name__
+            events.append(item)
+
+        page.on("response", record_response)
+        navigation_error = None
+        try:
+            page.goto(url, wait_until="domcontentloaded", timeout=45000)
+            page.wait_for_timeout(args.wait_ms)
+            title = page.title()
+            body_text = page.locator("body").inner_text(timeout=10000)
+            html = page.content()
+            resources = page.evaluate(
+                "() => performance.getEntriesByType('resource').map(x => ({name:x.name, initiatorType:x.initiatorType, duration:x.duration}))"
+            )
+        except Exception as exc:
+            navigation_error = f"{type(exc).__name__}: {exc}"
+            title = page.title()
+            try:
+                body_text = page.locator("body").inner_text(timeout=3000)
+                html = page.content()
+                resources = page.evaluate(
+                    "() => performance.getEntriesByType('resource').map(x => ({name:x.name, initiatorType:x.initiatorType, duration:x.duration}))"
+                )
+            except Exception:
+                body_text, html, resources = "", "", []
+        finally:
+            browser.close()
+
+    (out / "rendered_body.txt").write_text(body_text, encoding="utf-8")
+    (out / "rendered_page.html").write_text(html, encoding="utf-8")
+    result = {
+        "card_id": args.card_id,
+        "page_url": url,
+        "page_title": title,
+        "navigation_error": navigation_error,
+        "wait_ms": args.wait_ms,
+        "xhr_fetch_responses": events,
+        "resource_entries": resources,
+        "scope_note": "One official detail page only. No parallel card-page requests. Investigation only; no master CSV or Android assets are modified.",
+    }
+    (out / "probe_summary.json").write_text(
+        json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if not navigation_error else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
