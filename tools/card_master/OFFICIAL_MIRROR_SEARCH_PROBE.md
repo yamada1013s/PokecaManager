@@ -23,12 +23,14 @@ so the script clicks its visible surrounding `label.KSCheckBox` instead.
 - `requests.json`: requests to the official `resultAPI.php` endpoint only.
 - `responses.json`: matching response status and content type.
 - `submit_result.json`: whether the mirror parameter was observed.
+- `filtered_result.json`: JSON body from the already-triggered mirror-filtered
+  request, captured only if it is at most 2 MiB.
 - `after_toggle.html` / `after_toggle.txt`: rendered page after the click.
 
-The script does not open card detail pages, enumerate card IDs, intentionally
-download card images, or modify the card master or app. It does not click an
-unrelated header search button or trigger a second search. If the checkbox
-click alone does not submit a request, the next investigation must identify
-the correct search action before triggering it.
+The script captures the filtered response already requested by the page. It
+does not issue another API request, open card detail pages, enumerate card IDs
+across result pages, intentionally download card images, or modify the card
+master or app. It does not click an unrelated header search button or trigger
+a second search.
 
 If the site returns 403 or 429, stop and do not rerun repeatedly.

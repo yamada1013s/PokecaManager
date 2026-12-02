@@ -10,6 +10,7 @@ from playwright.sync_api import sync_playwright
 
 SEARCH_URL = "https://www.pokemon-card.com/card-search/"
 API_PATH = "/card-search/resultAPI.php"
+MAX_CAPTURE_BYTES = 2 * 1024 * 1024
 
 
 def main() -> int:
@@ -20,6 +21,7 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     api_requests: list[dict] = []
     api_responses: list[dict] = []
+    filtered_response_capture: dict = {"captured": False}
 
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -37,11 +39,30 @@ def main() -> int:
         def on_response(res):
             parsed = urlparse(res.url)
             if parsed.path.endswith(API_PATH):
+                query = parse_qs(parsed.query)
                 api_responses.append({
                     "status": res.status, "url": res.url,
                     "request_method": res.request.method,
                     "content_type": res.headers.get("content-type", ""),
                 })
+                # Capture only the response to the mirror-filtered request.
+                # This is the response already requested by the page; do not
+                # issue another API call or navigate through result pages.
+                if "sc_rare_mirror" in query:
+                    try:
+                        raw = res.body()
+                        filtered_response_capture["byte_length"] = len(raw)
+                        if len(raw) > MAX_CAPTURE_BYTES:
+                            filtered_response_capture["error"] = (
+                                f"Response exceeded {MAX_CAPTURE_BYTES} byte capture limit"
+                            )
+                        else:
+                            filtered_response_capture["body"] = json.loads(
+                                raw.decode("utf-8-sig")
+                            )
+                            filtered_response_capture["captured"] = True
+                    except Exception as exc:
+                        filtered_response_capture["error"] = str(exc)[:500]
 
         page.on("request", on_request)
         page.on("response", on_response)
@@ -66,7 +87,7 @@ def main() -> int:
             json.dumps(before, ensure_ascii=False, indent=2), encoding="utf-8")
 
         toggle = page.locator("#AddFilterArea .AddFilterButton")
-        if toggle.count() and not toggle.get_attribute("class").__contains__("js-active"):
+        if toggle.count() and "js-active" not in (toggle.get_attribute("class") or ""):
             toggle.click()
             page.wait_for_timeout(500)
 
@@ -107,6 +128,7 @@ def main() -> int:
                 (r.get("post_data") and "sc_rare_mirror" in r["post_data"])
                 for r in api_requests
             ),
+            "filtered_response_body_captured": filtered_response_capture.get("captured", False),
         }
         (out / "submit_result.json").write_text(
             json.dumps(submit_info, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -114,6 +136,9 @@ def main() -> int:
             json.dumps(api_requests, ensure_ascii=False, indent=2), encoding="utf-8")
         (out / "responses.json").write_text(
             json.dumps(api_responses, ensure_ascii=False, indent=2), encoding="utf-8")
+        (out / "filtered_result.json").write_text(
+            json.dumps(filtered_response_capture, ensure_ascii=False, indent=2),
+            encoding="utf-8")
         (out / "after_toggle.html").write_text(page.content(), encoding="utf-8")
         (out / "after_toggle.txt").write_text(
             page.locator("body").inner_text(), encoding="utf-8")
@@ -122,7 +147,9 @@ def main() -> int:
     print(json.dumps({
         "page_title": before.get("title"), "checkbox": info,
         "result_api_requests": len(api_requests),
-        "result_api_responses": len(api_responses), "output_dir": str(out),
+        "result_api_responses": len(api_responses),
+        "filtered_response_body_captured": filtered_response_capture.get("captured", False),
+        "output_dir": str(out),
     }, ensure_ascii=False, indent=2))
     return 0
 
