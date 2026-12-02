@@ -14,8 +14,11 @@ so the script clicks its visible surrounding `label.KSCheckBox` instead.
 ## Regulation selection
 
 The sidebar control `select[name="regulation_sidebar_form"]` is the control
-whose selected value was observed in the official API query. The script
-selects its observed option value `all` before enabling the mirror filter.
+whose selected value was observed in the official API query. Its native select
+is visually hidden behind the site's custom dropdown, so ordinary Playwright
+`select_option()` interaction times out. The script sets the observed option
+value `all` on that select and dispatches bubbling `input` and `change` events,
+then verifies that the selected value is `all` before enabling the mirror filter.
 It captures only the response whose query contains both
 `regulation_sidebar_form=all` and `sc_rare_mirror=1`.
 
