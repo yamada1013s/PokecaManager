@@ -16,6 +16,10 @@ on:
         required: true
         default: "250"
         type: string
+      test_card_ids:
+        description: "Optional comma-separated official card IDs for a targeted test (max 10); leave blank for sequential extraction"
+        required: false
+        type: string
 permissions:
   actions: read
   contents: read
@@ -40,6 +44,40 @@ jobs:
         run: |
           mkdir -p build/input
           gh run download "$SOURCE_RUN_ID" --repo "$GH_REPO" --name official-jp-card-discovery --dir build/input
+      - name: Create targeted test ID list
+        if: ${{ inputs.test_card_ids != '' }}
+        env:
+          TEST_CARD_IDS: ${{ inputs.test_card_ids }}
+        run: |
+          python - <<'PY'
+          import csv
+          import os
+          from pathlib import Path
+
+          raw = os.environ["TEST_CARD_IDS"]
+          ids = [part.strip() for part in raw.replace("\n", ",").split(",") if part.strip()]
+          if not ids:
+              raise SystemExit("test_card_ids was provided but contains no IDs")
+          if len(ids) > 10:
+              raise SystemExit("test_card_ids accepts at most 10 IDs")
+          if any(not value.isdigit() for value in ids):
+              raise SystemExit("test_card_ids must contain numeric official card IDs only")
+          if len(set(ids)) != len(ids):
+              raise SystemExit("test_card_ids contains duplicate IDs")
+          path = Path("build/input/test_card_ids.csv")
+          with path.open("w", encoding="utf-8-sig", newline="") as f:
+              writer = csv.DictWriter(f, fieldnames=["official_card_id"])
+              writer.writeheader()
+              writer.writerows({"official_card_id": value} for value in ids)
+          print(f"Created targeted test list with {len(ids)} IDs")
+          PY
+      - name: Select extraction ID list
+        run: |
+          if [ -f build/input/test_card_ids.csv ]; then
+            echo "IDS_CSV=build/input/test_card_ids.csv" >> "$GITHUB_ENV"
+          else
+            echo "IDS_CSV=build/input/official_card_ids.csv" >> "$GITHUB_ENV"
+          fi
       - name: Download previous checkpoint
         if: ${{ inputs.previous_checkpoint_run_id != '' }}
         env:
@@ -53,12 +91,12 @@ jobs:
         env:
           BATCH_SIZE: ${{ inputs.batch_size }}
         run: |
-          python tools/card_master/extract_official_jp_card_master.py \
-            --ids-csv build/input/official_card_ids.csv \
-            --output-dir build/official-jp-card-master \
-            --checkpoint-dir build/checkpoint \
-            --batch-size "$BATCH_SIZE" \
-            --delay 3.5 \
+          python tools/card_master/extract_official_jp_card_master.py \\
+            --ids-csv "$IDS_CSV" \\
+            --output-dir build/official-jp-card-master \\
+            --checkpoint-dir build/checkpoint \\
+            --batch-size "$BATCH_SIZE" \\
+            --delay 3.5 \\
             --render-wait-ms 8000
       - name: Upload cumulative checkpoint and rendered HTML
         if: always()
