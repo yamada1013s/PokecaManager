@@ -94,9 +94,23 @@ def main() -> int:
         regulation_info = {"found": regulation.count() == 1}
         if regulation.count() == 1:
             regulation_info["value_before"] = regulation.input_value()
-            regulation.select_option("all")
+            # The site's native select is visually hidden behind a custom
+            # dropdown, so Playwright select_option() cannot interact with it.
+            # Set the observed option value through the DOM and dispatch the
+            # normal bubbling events so the page's UI framework handles it.
+            regulation.evaluate("""el => {
+              el.value = "all";
+              el.dispatchEvent(new Event("input", { bubbles: true }));
+              el.dispatchEvent(new Event("change", { bubbles: true }));
+            }""")
             page.wait_for_timeout(2000)
             regulation_info["value_after"] = regulation.input_value()
+            regulation_info["all_option_selected"] = regulation_info["value_after"] == "all"
+            if not regulation_info["all_option_selected"]:
+                raise RuntimeError(
+                    "Could not switch the hidden regulation select to all; "
+                    f"current value is {regulation_info['value_after']!r}"
+                )
 
         toggle = page.locator("#AddFilterArea .AddFilterButton")
         if toggle.count() and "js-active" not in (toggle.get_attribute("class") or ""):
