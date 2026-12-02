@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Resumable, sequential extraction of official Japanese Pokémon card details."""
+"""Resumable, sequential extraction from browser-rendered official Japanese card pages."""
 from __future__ import annotations
 import argparse, csv, hashlib, json, random, time
 from pathlib import Path
-import requests
+from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 from pilot_official_jp_card_details import DETAIL_URL, USER_AGENT, parse_card, write_csv
 
 FIELDS = {
@@ -39,12 +39,14 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--ids-csv",required=True); p.add_argument("--output-dir",required=True)
     p.add_argument("--checkpoint-dir",default=""); p.add_argument("--batch-size",type=int,default=250)
-    p.add_argument("--delay",type=float,default=3.5); a=p.parse_args()
-    if not 1<=a.batch_size<=300: p.error("--batch-size must be between 1 and 300")
+    p.add_argument("--delay",type=float,default=3.5); p.add_argument("--render-wait-ms",type=int,default=8000)
+    a=p.parse_args()
+    if not 1<=a.batch_size<=250: p.error("--batch-size must be between 1 and 250")
     if a.delay<3.5: p.error("--delay must be at least 3.5 seconds")
-    ids=load_ids(Path(a.ids_csv)); digest=hashlib.sha256("\n".join(ids).encode()).hexdigest()
+    if not 5000<=a.render_wait_ms<=15000: p.error("--render-wait-ms must be between 5000 and 15000")
+    ids=load_ids(Path(a.ids_csv)); digest=hashlib.sha256("\\n".join(ids).encode()).hexdigest()
     out=Path(a.output_dir); out.mkdir(parents=True,exist_ok=True)
-    raw=out/"raw_html_batch"; raw.mkdir(exist_ok=True)
+    raw=out/"raw_rendered_html"; raw.mkdir(exist_ok=True)
     cp=Path(a.checkpoint_dir) if a.checkpoint_dir else None
     progress_file=cp/"progress.json" if cp else None
     prev=json.loads(progress_file.read_text(encoding="utf-8")) if progress_file and progress_file.exists() else {}
@@ -54,35 +56,45 @@ def main():
     batch=ids[start:min(start+a.batch_size,len(ids))]
     data={n:read_rows(cp/n) if cp else [] for n in FIELDS}
     new={n:[] for n in FIELDS}
-    session=requests.Session(); session.headers.update({"User-Agent":USER_AGENT,"Accept":"text/html,application/xhtml+xml"})
-    next_index=start; stop="batch_completed"
-    for offset,card_id in enumerate(batch):
-        if offset: time.sleep(a.delay+random.uniform(0,.75))
-        response=None; error=""; attempts=0
-        for attempts in range(1,4):
-            try:
-                response=session.get(DETAIL_URL.format(card_id=card_id),timeout=(15,45))
-                if response.status_code in (403,429):
-                    error=f"HTTP {response.status_code}; stopped safely"; stop=f"http_{response.status_code}"; break
-                response.raise_for_status(); break
-            except requests.RequestException as exc:
-                error=f"{type(exc).__name__}: {exc}"
-                if attempts<3: time.sleep(2**attempts)
-        if response is None or not response.ok:
-            new["extraction_errors.csv"].append({"official_card_id":card_id,"error":error,"attempts":attempts})
-            new["card_fetch_status.csv"].append({"official_card_id":card_id,"status":"pending_retry"})
-            if stop=="batch_completed": stop="request_error"
-            break
-        response.encoding=response.apparent_encoding or response.encoding
-        (raw/f"{card_id}.html").write_text(response.text,encoding="utf-8")
-        card,products,campaigns,purchases,flags=parse_card(card_id,response.text)
-        new["cards.csv"].append(card); new["card_products.csv"].extend(products)
-        new["card_campaigns.csv"].extend(campaigns); new["card_purchase_links.csv"].extend(purchases)
-        if flags:
-            new["needs_review.csv"].append({"official_card_id":card_id,"card_name_ja":card["card_name_ja"],
-             "review_flags":";".join(flags),"product_link_count":len(products),"official_detail_url":card["official_detail_url"]})
-        new["card_fetch_status.csv"].append({"official_card_id":card_id,"status":"fetched"})
-        next_index=start+offset+1
+    next_index=start; stop="batch_completed"; browser_errors=[]
+    with sync_playwright() as p:
+        browser=p.chromium.launch()
+        page=browser.new_page()
+        page.set_extra_http_headers({"User-Agent":USER_AGENT,"Accept":"text/html,application/xhtml+xml"})
+        for offset,card_id in enumerate(batch):
+            if offset: time.sleep(a.delay+random.uniform(0,.75))
+            url=DETAIL_URL.format(card_id=card_id); html=None; error=""; attempts=0
+            for attempts in range(1,4):
+                try:
+                    response=page.goto(url,wait_until="domcontentloaded",timeout=60000)
+                    status=response.status if response else 0
+                    if status in (403,429):
+                        error=f"HTTP {status}; stopped safely"; stop=f"http_{status}"
+                        break
+                    if status>=400: raise RuntimeError(f"HTTP {status}")
+                    page.wait_for_timeout(a.render_wait_ms)
+                    html=page.content()
+                    break
+                except (PlaywrightTimeoutError,RuntimeError,Exception) as exc:
+                    error=f"{type(exc).__name__}: {exc}"
+                    if attempts<3: time.sleep(min(30,5*attempts))
+            if html is None:
+                new["extraction_errors.csv"].append({"official_card_id":card_id,"error":error,"attempts":attempts})
+                new["card_fetch_status.csv"].append({"official_card_id":card_id,"status":"pending_retry"})
+                browser_errors.append({"official_card_id":card_id,"error":error})
+                if stop=="batch_completed": stop="render_or_request_error"
+                break
+            (raw/f"{card_id}.html").write_text(html,encoding="utf-8")
+            card,products,campaigns,purchases,flags=parse_card(card_id,html)
+            new["cards.csv"].append(card); new["card_products.csv"].extend(products)
+            new["card_campaigns.csv"].extend(campaigns); new["card_purchase_links.csv"].extend(purchases)
+            if flags:
+                new["needs_review.csv"].append({"official_card_id":card_id,"card_name_ja":card["card_name_ja"],
+                 "review_flags":";".join(flags),"product_link_count":len(products),"official_detail_url":card["official_detail_url"]})
+            new["card_fetch_status.csv"].append({"official_card_id":card_id,"status":"fetched_rendered"})
+            next_index=start+offset+1
+            if stop.startswith("http_"): break
+        browser.close()
     for name,fields in FIELDS.items(): write_csv(out/name,merge(data[name],new[name],KEYS[name]),fields)
     progress={"total_ids":len(ids),"next_index":next_index,"ids_sha256":digest,
       "last_batch_start_index":start,"last_batch_end_index_exclusive":next_index,
@@ -95,10 +107,11 @@ def main():
       "purchase_link_rows":len(read_rows(out/"card_purchase_links.csv")),
       "needs_review_rows":len(read_rows(out/"needs_review.csv")),
       "error_rows":len(read_rows(out/"extraction_errors.csv")),
-      "request_policy":"Sequential; >=3.5 seconds plus jitter; no concurrency; stop on HTTP 403/429",
-      "scope_note":"Research extraction only. Does not modify production master CSV or Android assets."}
+      "render_wait_ms":a.render_wait_ms,
+      "request_policy":"One browser page; sequential only; >=3.5 seconds plus jitter between cards; stop immediately on HTTP 403/429",
+      "scope_note":"Rendered-page research extraction only. Does not modify production master CSV or Android assets.",
+      "errors_this_batch":browser_errors}
     (out/"batch_summary.json").write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding="utf-8")
     print(json.dumps(summary,ensure_ascii=False,indent=2))
     return 0
-
 if __name__=="__main__": raise SystemExit(main())
