@@ -121,11 +121,21 @@ def main() -> int:
         # Respectful pause before the one additional UI pagination action.
         page.wait_for_timeout(4000)
         clicked = page.evaluate("""() => {
-          const item = Array.from(document.querySelectorAll("nav.Pagination li"))
-            .find(li => li.innerText.trim() === "2");
+          // The official Vue pagination handler is attached to the inner div,
+          // not the surrounding li. Clicking li does not trigger page change.
+          const item = Array.from(document.querySelectorAll("nav.Pagination li > div"))
+            .find(div => div.innerText.trim() === "2");
           if (!item) return { found: false };
+          const before = document.querySelector("nav.Pagination .current")?.innerText.trim() || null;
           item.click();
-          return { found: true, text: item.innerText.trim() };
+          return {
+            found: true,
+            text: item.innerText.trim(),
+            clicked_tag: item.tagName,
+            clicked_class: item.className,
+            current_page_before: before,
+            clicked_outer_html: item.outerHTML
+          };
         }""")
         (out / "pagination_click.json").write_text(
             json.dumps(clicked, ensure_ascii=False, indent=2), encoding="utf-8")
