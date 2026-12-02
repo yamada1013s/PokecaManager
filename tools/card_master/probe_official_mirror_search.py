@@ -48,7 +48,7 @@ def main() -> int:
                 # Capture only the response to the mirror-filtered request.
                 # This is the response already requested by the page; do not
                 # issue another API call or navigate through result pages.
-                if "sc_rare_mirror" in query:
+                if query.get("sc_rare_mirror") == ["1"] and query.get("regulation_sidebar_form") == ["all"]:
                     try:
                         raw = res.body()
                         filtered_response_capture["byte_length"] = len(raw)
@@ -71,10 +71,12 @@ def main() -> int:
 
         before = page.evaluate("""() => {
           const e=document.querySelector('input[name="sc_rare_mirror"]');
+          const r=document.querySelector('select[name="regulation_sidebar_form"]');
           const f=document.querySelector('#CardSearchForm');
           return {
             title:document.title, url:location.href,
             form:f?{id:f.id,action:f.action,method:f.method}:null,
+            regulationSelect:r?{value:r.value,options:Array.from(r.options).map(o=>({value:o.value,text:o.textContent.trim()}))}:null,
             filterToggleClass:document.querySelector('#AddFilterArea .AddFilterButton')?.className||null,
             mirrorInput:e?{name:e.name,type:e.type,value:e.value,checked:e.checked,
               disabled:e.disabled,inputVisible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length),
@@ -86,13 +88,23 @@ def main() -> int:
         (out / "before_submit.json").write_text(
             json.dumps(before, ensure_ascii=False, indent=2), encoding="utf-8")
 
+        # Select the explicitly observed all-regulations option in the actual
+        # sidebar control used by resultAPI.php, before enabling the mirror filter.
+        regulation = page.locator('select[name="regulation_sidebar_form"]')
+        regulation_info = {"found": regulation.count() == 1}
+        if regulation.count() == 1:
+            regulation_info["value_before"] = regulation.input_value()
+            regulation.select_option("all")
+            page.wait_for_timeout(2000)
+            regulation_info["value_after"] = regulation.input_value()
+
         toggle = page.locator("#AddFilterArea .AddFilterButton")
         if toggle.count() and "js-active" not in (toggle.get_attribute("class") or ""):
             toggle.click()
             page.wait_for_timeout(500)
 
         checkbox = page.locator('input[type="checkbox"][name="sc_rare_mirror"]')
-        info = {"found": checkbox.count() == 1}
+        info = {"found": checkbox.count() == 1, "regulation": regulation_info}
         if checkbox.count() == 1:
             label = checkbox.locator("xpath=ancestor::label[1]")
             info.update({
@@ -120,12 +132,18 @@ def main() -> int:
             json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
         submit_info = {
             "submitted_by_script": False,
-            "reason": "Only the visible mirror checkbox label was clicked. No unrelated "
-                      "header search button or second search was triggered.",
+            "reason": "The sidebar regulation select was changed to all, then only the "
+                      "visible mirror checkbox label was clicked. No unrelated header "
+                      "search button was triggered.",
             "api_request_count_after_toggle": len(api_requests),
             "mirror_parameter_observed": any(
                 "sc_rare_mirror" in r.get("query", {}) or
                 (r.get("post_data") and "sc_rare_mirror" in r["post_data"])
+                for r in api_requests
+            ),
+            "all_regulations_mirror_request_observed": any(
+                r.get("query", {}).get("sc_rare_mirror") == ["1"] and
+                r.get("query", {}).get("regulation_sidebar_form") == ["all"]
                 for r in api_requests
             ),
             "filtered_response_body_captured": filtered_response_capture.get("captured", False),
