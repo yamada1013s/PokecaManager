@@ -91,12 +91,12 @@ jobs:
         env:
           BATCH_SIZE: ${{ inputs.batch_size }}
         run: |
-          python tools/card_master/extract_official_jp_card_master.py \\
-            --ids-csv "$IDS_CSV" \\
-            --output-dir build/official-jp-card-master \\
-            --checkpoint-dir build/checkpoint \\
-            --batch-size "$BATCH_SIZE" \\
-            --delay 3.5 \\
+          python tools/card_master/extract_official_jp_card_master.py \
+            --ids-csv "$IDS_CSV" \
+            --output-dir build/official-jp-card-master \
+            --checkpoint-dir build/checkpoint \
+            --batch-size "$BATCH_SIZE" \
+            --delay 3.5 \
             --render-wait-ms 8000
       - name: Upload cumulative checkpoint and rendered HTML
         if: always()
