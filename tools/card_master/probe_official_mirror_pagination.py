@@ -120,13 +120,14 @@ def main() -> int:
 
         # Respectful pause before the one additional UI pagination action.
         page.wait_for_timeout(4000)
-        clicked = page.evaluate("""() => {
-          const item = Array.from(document.querySelectorAll("nav.Pagination li"))
-            .find(li => li.innerText.trim() === "2");
-          if (!item) return { found: false };
-          item.click();
-          return { found: true, text: item.innerText.trim() };
-        }""")
+        page2_target = page.locator("nav.Pagination li > div").filter(
+            has_text=__import__("re").compile(r"^\s*2\s*$")
+        )
+        clicked = {"found": page2_target.count() == 1}
+        if clicked["found"]:
+            # The official Vue handler is attached to the inner div, not its li parent.
+            page2_target.click(timeout=10000)
+            clicked["text"] = page2_target.inner_text().strip()
         (out / "pagination_click.json").write_text(
             json.dumps(clicked, ensure_ascii=False, indent=2), encoding="utf-8")
         if not clicked.get("found"):
