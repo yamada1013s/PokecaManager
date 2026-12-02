@@ -121,7 +121,7 @@ def main() -> int:
         # Respectful pause before the one additional UI pagination action.
         page.wait_for_timeout(4000)
         page2_target = page.locator("nav.Pagination li > div").filter(
-            has_text=__import__("re").compile(r"^\\s*2\\s*$")
+            has_text=__import__("re").compile(r"^\s*2\s*$")
         )
         clicked = {"found": page2_target.count() == 1}
         if clicked["found"]:
