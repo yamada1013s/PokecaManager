@@ -36,6 +36,7 @@ def main() -> int:
     response_dir.mkdir(parents=True, exist_ok=True)
     script_dir.mkdir(parents=True, exist_ok=True)
     events: list[dict] = []
+    image_capture: dict = {"status": "not_found"}
     url = BASE_URL.format(card_id=quote(args.card_id))
 
     with sync_playwright() as p:
@@ -92,6 +93,27 @@ def main() -> int:
             resources = page.evaluate(
                 "() => performance.getEntriesByType('resource').map(x => ({name:x.name, initiatorType:x.initiatorType, duration:x.duration}))"
             )
+            image_candidates = page.locator("img").evaluate_all(
+                "(imgs) => imgs.map(img => ({src: img.currentSrc || img.src, alt: img.alt || ''}))"
+            )
+            card_images = [x for x in image_candidates if "/assets/images/card_images/large/" in x["src"]]
+            if card_images:
+                image_url = card_images[0]["src"]
+                if image_url.startswith("https://www.pokemon-card.com/"):
+                    image_response = page.request.get(image_url, timeout=30000)
+                    image_capture = {
+                        "url": image_url,
+                        "alt": card_images[0]["alt"],
+                        "http_status": image_response.status,
+                        "content_type": image_response.headers.get("content-type", ""),
+                    }
+                    if image_response.ok:
+                        image_path = out / ("card_image_" + args.card_id + Path(image_url).suffix.lower())
+                        image_path.write_bytes(image_response.body())
+                        image_capture["file"] = image_path.name
+                        image_capture["bytes"] = image_path.stat().st_size
+                else:
+                    image_capture = {"status": "rejected_non_official_url"}
         except Exception as exc:
             navigation_error = f"{type(exc).__name__}: {exc}"
             title = page.title()
@@ -117,7 +139,8 @@ def main() -> int:
         "xhr_fetch_responses": events,
         "official_script_files": [e for e in events if e.get("resource_type") == "script"],
         "resource_entries": resources,
-        "scope_note": "One official detail page only. No parallel card-page requests. Investigation only; no master CSV or Android assets are modified.",
+        "card_image_capture": image_capture,
+        "scope_note": "One official detail page and its primary card image only. No parallel card-page requests. Investigation only; no master CSV or Android assets are modified.",
     }
     (out / "probe_summary.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
