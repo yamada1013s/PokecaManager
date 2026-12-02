@@ -3,7 +3,6 @@
 from __future__ import annotations
 import argparse, csv, hashlib, json, random, time
 from pathlib import Path
-from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 from pilot_official_jp_card_details import DETAIL_URL, USER_AGENT, parse_card, write_csv
 
 FIELDS = {
@@ -57,6 +56,7 @@ def main():
     data={n:read_rows(cp/n) if cp else [] for n in FIELDS}
     new={n:[] for n in FIELDS}
     next_index=start; stop="batch_completed"; browser_errors=[]
+    from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
     with sync_playwright() as p:
         browser=p.chromium.launch()
         page=browser.new_page()
