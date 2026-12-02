@@ -90,6 +90,13 @@ def main() -> int:
         if not checkbox.is_checked():
             checkbox.locator("xpath=ancestor::label[1]").click(timeout=10000)
 
+        # The mirror-filter dropdown can remain open after selecting the checkbox
+        # and intercept pointer events over the pagination controls. Close it
+        # through the same visible UI toggle before navigating pages.
+        if "js-active" in (toggle.get_attribute("class") or ""):
+            toggle.click(timeout=10000)
+            page.wait_for_timeout(500)
+
         deadline = time.monotonic() + RESPONSE_TIMEOUT_MS / 1000
         while 1 not in captures and time.monotonic() < deadline and blocked_status is None:
             page.wait_for_timeout(250)
