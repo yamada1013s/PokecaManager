@@ -116,11 +116,13 @@ def parse_card(card_id: str, html: str) -> tuple[dict, list[dict], list[dict], l
             "link_path": href,
         })
 
+    is_basic_energy = bool(re.fullmatch(r"基本.*エネルギー", name))
     card = {
         "official_card_id": card_id,
         "card_name_ja": name,
         "card_number": number,
-        "card_number_status": "found" if number else "not_found_in_left_box",
+        "card_number_status": "found" if number else ("not_applicable_candidate" if is_basic_energy else "not_found_in_left_box"),
+        "product_link_status": "found_on_detail_page" if products else "not_found_on_detail_page",
         "image_url": image or "",
         "image_set_code_candidate": set_code,
         "rarity_code_candidate": rarity,
@@ -130,19 +132,15 @@ def parse_card(card_id: str, html: str) -> tuple[dict, list[dict], list[dict], l
     review = []
     if not name:
         review.append("card_name_missing")
-    if not number:
-        # This is a review status, not proof that the source data is invalid:
-        # some cards (for example basic Energy) may have no printed card number.
-        review.append("card_number_missing_or_exception")
+    if not number and not is_basic_energy:
+        # Basic Energy commonly has no printed collector number. Treat this as
+        # a candidate classification, not a confirmed source-data defect.
+        review.append("card_number_missing_on_non_basic_energy")
     if not image:
         review.append("card_image_missing")
     if not set_code:
         review.append("image_set_code_missing")
-    if len(products) == 0:
-        # No link on the detail page does not mean the card has no product
-        # association; it means this page did not expose a candidate link.
-        review.append("product_link_not_found_on_detail_page")
-    elif len(products) > 1:
+    if len(products) > 1:
         review.append("multiple_product_links_review")
     return card, products, campaigns, purchases, review
 
