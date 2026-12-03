@@ -1,4 +1,4 @@
-name: Extract official Japanese card master (rendered, resumable batches)
+name: Extract official Japanese card master (overnight, rendered, resumable)
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ on:
         required: false
         type: string
       batch_size:
-        description: "Cards per run (1-750; 750 recommended)"
+        description: "Cards per batch (1-750; use 750 for overnight runs)"
         required: true
         default: "750"
         type: string
@@ -20,13 +20,16 @@ on:
         description: "Optional comma-separated official card IDs for a targeted test (max 10); leave blank for sequential extraction"
         required: false
         type: string
+
 permissions:
   actions: read
   contents: read
+
 jobs:
-  extract:
+  extract_part1:
+    name: Overnight extraction (part 1 of 2)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -62,7 +65,7 @@ jobs:
           from pathlib import Path
 
           raw = os.environ["TEST_CARD_IDS"]
-          ids = [part.strip() for part in raw.replace("\n", ",").split(",") if part.strip()]
+          ids = [part.strip() for part in raw.replace("\\n", ",").split(",") if part.strip()]
           if not ids:
               raise SystemExit("test_card_ids was provided but contains no IDs")
           if len(ids) > 10:
@@ -92,20 +95,91 @@ jobs:
           GH_REPO: ${{ github.repository }}
           CHECKPOINT_RUN_ID: ${{ inputs.previous_checkpoint_run_id }}
         run: |
+          set -euo pipefail
+          CHECKPOINT_RUN_ID="$(printf '%s' "$CHECKPOINT_RUN_ID" | tr -d '[:space:]')"
+          if [[ ! "$CHECKPOINT_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::previous_checkpoint_run_id must contain digits only"
+            exit 1
+          fi
           mkdir -p build/checkpoint
           gh run download "$CHECKPOINT_RUN_ID" --repo "$GH_REPO" --name official-jp-card-master-checkpoint --dir build/checkpoint
-      - name: Extract next sequential rendered batch
+      - name: Extract four sequential batches
+        env:
+          BATCH_SIZE: ${{ inputs.batch_size }}
+          TEST_CARD_IDS: ${{ inputs.test_card_ids }}
+        run: |
+          set -euo pipefail
+          BATCHES=4
+          if [[ -n "$TEST_CARD_IDS" ]]; then BATCHES=1; fi
+          CHECKPOINT_DIR=build/checkpoint
+          for ((i=1; i<=BATCHES; i++)); do
+            echo "::group::Part 1 batch $i/$BATCHES"
+            python tools/card_master/extract_official_jp_card_master.py \
+              --ids-csv "$IDS_CSV" \
+              --output-dir build/official-jp-card-master \
+              --checkpoint-dir "$CHECKPOINT_DIR" \
+              --batch-size "$BATCH_SIZE" \
+              --delay 3.5 \
+              --render-timeout-ms 15000
+            CHECKPOINT_DIR=build/official-jp-card-master
+            if python -c 'import json; from pathlib import Path; p=Path("build/official-jp-card-master/progress.json"); raise SystemExit(0 if json.loads(p.read_text()).get("complete") else 1)'; then
+              echo "Official ID list is complete."
+              break
+            fi
+            echo "::endgroup::"
+          done
+      - name: Upload part 1 checkpoint
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: official-jp-card-master-part1-checkpoint
+          path: build/official-jp-card-master/
+          if-no-files-found: error
+          retention-days: 90
+
+  extract_part2:
+    name: Overnight extraction (part 2 of 2)
+    needs: extract_part1
+    if: ${{ needs.extract_part1.result == 'success' && inputs.test_card_ids == '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install browser extraction dependencies
+        run: |
+          python -m pip install requests beautifulsoup4 playwright
+          python -m playwright install --with-deps chromium
+      - name: Download part 1 checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: official-jp-card-master-part1-checkpoint
+          path: build/checkpoint
+      - name: Extract four sequential batches
         env:
           BATCH_SIZE: ${{ inputs.batch_size }}
         run: |
-          python tools/card_master/extract_official_jp_card_master.py \
-            --ids-csv "$IDS_CSV" \
-            --output-dir build/official-jp-card-master \
-            --checkpoint-dir build/checkpoint \
-            --batch-size "$BATCH_SIZE" \
-            --delay 3.5 \
-            --render-timeout-ms 15000
-      - name: Upload cumulative checkpoint and rendered HTML
+          set -euo pipefail
+          CHECKPOINT_DIR=build/checkpoint
+          for ((i=1; i<=4; i++)); do
+            echo "::group::Part 2 batch $i/4"
+            python tools/card_master/extract_official_jp_card_master.py \
+              --ids-csv build/input/official_card_ids.csv \
+              --output-dir build/official-jp-card-master \
+              --checkpoint-dir "$CHECKPOINT_DIR" \
+              --batch-size "$BATCH_SIZE" \
+              --delay 3.5 \
+              --render-timeout-ms 15000
+            CHECKPOINT_DIR=build/official-jp-card-master
+            if python -c 'import json; from pathlib import Path; p=Path("build/official-jp-card-master/progress.json"); raise SystemExit(0 if json.loads(p.read_text()).get("complete") else 1)'; then
+              echo "Official ID list is complete."
+              break
+            fi
+            echo "::endgroup::"
+          done
+      - name: Upload final cumulative checkpoint and rendered HTML
         if: always()
         uses: actions/upload-artifact@v4
         with:
