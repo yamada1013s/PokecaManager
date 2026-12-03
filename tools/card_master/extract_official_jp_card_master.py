@@ -41,7 +41,7 @@ def main():
     p.add_argument("--delay",type=float,default=3.5); p.add_argument("--render-wait-ms",type=int,default=8000)
     p.add_argument("--render-timeout-ms",type=int,default=15000)
     a=p.parse_args()
-    if not 1<=a.batch_size<=250: p.error("--batch-size must be between 1 and 250")
+    if not 1<=a.batch_size<=750: p.error("--batch-size must be between 1 and 750")
     if a.delay<3.5: p.error("--delay must be at least 3.5 seconds")
     if not 5000<=a.render_timeout_ms<=30000: p.error("--render-timeout-ms must be between 5000 and 30000")
     ids=load_ids(Path(a.ids_csv)); digest=hashlib.sha256("\\n".join(ids).encode()).hexdigest()

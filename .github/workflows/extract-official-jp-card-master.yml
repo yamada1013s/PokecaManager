@@ -12,9 +12,9 @@ on:
         required: false
         type: string
       batch_size:
-        description: "Cards per run (1-250; 250 recommended)"
+        description: "Cards per run (1-750; 750 recommended)"
         required: true
-        default: "250"
+        default: "750"
         type: string
       test_card_ids:
         description: "Optional comma-separated official card IDs for a targeted test (max 10); leave blank for sequential extraction"
@@ -26,7 +26,7 @@ permissions:
 jobs:
   extract:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
