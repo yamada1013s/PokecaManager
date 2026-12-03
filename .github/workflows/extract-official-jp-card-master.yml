@@ -102,7 +102,10 @@ jobs:
             exit 1
           fi
           mkdir -p build/checkpoint
-          gh run download "$CHECKPOINT_RUN_ID" --repo "$GH_REPO" --name official-jp-card-master-checkpoint --dir build/checkpoint
+          if ! gh run download "$CHECKPOINT_RUN_ID" --repo "$GH_REPO" --name official-jp-card-master-checkpoint --dir build/checkpoint; then
+            echo "Standard checkpoint not found; trying the part 1 recovery checkpoint."
+            gh run download "$CHECKPOINT_RUN_ID" --repo "$GH_REPO" --name official-jp-card-master-part1-checkpoint --dir build/checkpoint
+          fi
       - name: Extract four sequential batches
         env:
           BATCH_SIZE: ${{ inputs.batch_size }}
