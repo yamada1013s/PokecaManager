@@ -152,6 +152,16 @@ jobs:
         run: |
           python -m pip install requests beautifulsoup4 playwright
           python -m playwright install --with-deps chromium
+      - name: Download official ID list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_RUN_ID: ${{ inputs.discovery_run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/input
+          SOURCE_RUN_ID="$(printf '%s' "$SOURCE_RUN_ID" | tr -d '[:space:]')"
+          gh run download "$SOURCE_RUN_ID" --repo "$GH_REPO" --name official-jp-card-discovery --dir build/input
       - name: Download part 1 checkpoint
         uses: actions/download-artifact@v4
         with:
