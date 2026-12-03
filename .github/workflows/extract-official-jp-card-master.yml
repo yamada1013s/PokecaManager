@@ -65,7 +65,7 @@ jobs:
           from pathlib import Path
 
           raw = os.environ["TEST_CARD_IDS"]
-          ids = [part.strip() for part in raw.replace("\\n", ",").split(",") if part.strip()]
+          ids = [part.strip() for part in raw.replace("\n", ",").split(",") if part.strip()]
           if not ids:
               raise SystemExit("test_card_ids was provided but contains no IDs")
           if len(ids) > 10:
