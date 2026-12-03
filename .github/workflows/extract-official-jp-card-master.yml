@@ -42,7 +42,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
           SOURCE_RUN_ID: ${{ inputs.discovery_run_id }}
         run: |
+          set -euo pipefail
           mkdir -p build/input
+          SOURCE_RUN_ID="$(printf '%s' "$SOURCE_RUN_ID" | tr -d '[:space:]')"
+          if [[ ! "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::discovery_run_id must contain digits only"
+            exit 1
+          fi
+          echo "Downloading official ID list from discovery run $SOURCE_RUN_ID"
           gh run download "$SOURCE_RUN_ID" --repo "$GH_REPO" --name official-jp-card-discovery --dir build/input
       - name: Create targeted test ID list
         if: ${{ inputs.test_card_ids != '' }}
