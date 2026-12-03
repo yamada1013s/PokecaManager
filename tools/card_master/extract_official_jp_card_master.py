@@ -39,10 +39,11 @@ def main():
     p.add_argument("--ids-csv",required=True); p.add_argument("--output-dir",required=True)
     p.add_argument("--checkpoint-dir",default=""); p.add_argument("--batch-size",type=int,default=250)
     p.add_argument("--delay",type=float,default=3.5); p.add_argument("--render-wait-ms",type=int,default=8000)
+    p.add_argument("--render-timeout-ms",type=int,default=15000)
     a=p.parse_args()
     if not 1<=a.batch_size<=250: p.error("--batch-size must be between 1 and 250")
     if a.delay<3.5: p.error("--delay must be at least 3.5 seconds")
-    if not 5000<=a.render_wait_ms<=15000: p.error("--render-wait-ms must be between 5000 and 15000")
+    if not 5000<=a.render_timeout_ms<=30000: p.error("--render-timeout-ms must be between 5000 and 30000")
     ids=load_ids(Path(a.ids_csv)); digest=hashlib.sha256("\\n".join(ids).encode()).hexdigest()
     out=Path(a.output_dir); out.mkdir(parents=True,exist_ok=True)
     raw=out/"raw_rendered_html"; raw.mkdir(exist_ok=True)
@@ -56,6 +57,7 @@ def main():
     data={n:read_rows(cp/n) if cp else [] for n in FIELDS}
     new={n:[] for n in FIELDS}
     next_index=start; stop="batch_completed"; browser_errors=[]
+    readiness_waits=[]; readiness_timeouts=0
     from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
     with sync_playwright() as p:
         browser=p.chromium.launch()
@@ -72,7 +74,22 @@ def main():
                         error=f"HTTP {status}; stopped safely"; stop=f"http_{status}"
                         break
                     if status>=400: raise RuntimeError(f"HTTP {status}")
-                    page.wait_for_timeout(a.render_wait_ms)
+                    ready_started=time.monotonic()
+                    try:
+                        page.wait_for_function(
+                            """() => {
+                                const title = document.querySelector("h1");
+                                const box = document.querySelector(".LeftBox");
+                                const image = box && box.querySelector("img[src*='/card_images/large/']");
+                                const subtext = box && box.querySelector(".subtext");
+                                return !!(title && title.textContent.trim() && image && image.getAttribute("src") && subtext);
+                            }""",
+                            timeout=a.render_timeout_ms,
+                        )
+                    except PlaywrightTimeoutError:
+                        readiness_timeouts += 1
+                        # Keep the HTML for diagnosis; the parser will flag missing fields.
+                    readiness_waits.append(round((time.monotonic()-ready_started)*1000))
                     html=page.content()
                     break
                 except (PlaywrightTimeoutError,RuntimeError,Exception) as exc:
@@ -107,7 +124,12 @@ def main():
       "purchase_link_rows":len(read_rows(out/"card_purchase_links.csv")),
       "needs_review_rows":len(read_rows(out/"needs_review.csv")),
       "error_rows":len(read_rows(out/"extraction_errors.csv")),
-      "render_wait_ms":a.render_wait_ms,
+      "render_wait_strategy":"Wait for non-empty h1, card image URL, and .LeftBox .subtext; no fixed sleep",
+      "render_timeout_ms":a.render_timeout_ms,
+      "readiness_wait_total_ms":sum(readiness_waits),
+      "readiness_wait_average_ms":round(sum(readiness_waits)/len(readiness_waits),1) if readiness_waits else 0,
+      "readiness_wait_max_ms":max(readiness_waits) if readiness_waits else 0,
+      "readiness_timeout_count":readiness_timeouts,
       "request_policy":"One browser page; sequential only; >=3.5 seconds plus jitter between cards; stop immediately on HTTP 403/429",
       "scope_note":"Rendered-page research extraction only. Does not modify production master CSV or Android assets.",
       "errors_this_batch":browser_errors}
