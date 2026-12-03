@@ -42,7 +42,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
           SOURCE_RUN_ID: ${{ inputs.discovery_run_id }}
         run: |
+          set -euo pipefail
           mkdir -p build/input
+          SOURCE_RUN_ID="$(printf '%s' "$SOURCE_RUN_ID" | tr -d '[:space:]')"
+          if [[ ! "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::discovery_run_id must contain digits only"
+            exit 1
+          fi
+          echo "Downloading official ID list from discovery run $SOURCE_RUN_ID"
           gh run download "$SOURCE_RUN_ID" --repo "$GH_REPO" --name official-jp-card-discovery --dir build/input
       - name: Create targeted test ID list
         if: ${{ inputs.test_card_ids != '' }}
@@ -55,7 +62,7 @@ jobs:
           from pathlib import Path
 
           raw = os.environ["TEST_CARD_IDS"]
-          ids = [part.strip() for part in raw.replace("\n", ",").split(",") if part.strip()]
+          ids = [part.strip() for part in raw.replace("\\n", ",").split(",") if part.strip()]
           if not ids:
               raise SystemExit("test_card_ids was provided but contains no IDs")
           if len(ids) > 10:
@@ -91,12 +98,12 @@ jobs:
         env:
           BATCH_SIZE: ${{ inputs.batch_size }}
         run: |
-          python tools/card_master/extract_official_jp_card_master.py \
-            --ids-csv "$IDS_CSV" \
-            --output-dir build/official-jp-card-master \
-            --checkpoint-dir build/checkpoint \
-            --batch-size "$BATCH_SIZE" \
-            --delay 3.5 \
+          python tools/card_master/extract_official_jp_card_master.py \\
+            --ids-csv "$IDS_CSV" \\
+            --output-dir build/official-jp-card-master \\
+            --checkpoint-dir build/checkpoint \\
+            --batch-size "$BATCH_SIZE" \\
+            --delay 3.5 \\
             --render-timeout-ms 15000
       - name: Upload cumulative checkpoint and rendered HTML
         if: always()
