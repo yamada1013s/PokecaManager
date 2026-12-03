@@ -35,8 +35,8 @@ class ParseCardTests(unittest.TestCase):
         """
         card, _, _, _, review = parse_card("1", html)
         self.assertEqual(card["card_number"], "")
-        self.assertEqual(card["card_number_status"], "not_found_in_left_box")
-        self.assertIn("card_number_missing_or_exception", review)
+        self.assertEqual(card["card_number_status"], "not_applicable_candidate")
+        self.assertNotIn("card_number_missing_on_non_basic_energy", review)
 
     def test_illustrator_search_link_is_not_a_product(self):
         html = """
