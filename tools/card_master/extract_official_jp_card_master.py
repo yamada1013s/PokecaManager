@@ -6,7 +6,7 @@ from pathlib import Path
 from pilot_official_jp_card_details import DETAIL_URL, USER_AGENT, parse_card, write_csv
 
 FIELDS = {
- "cards.csv":["official_card_id","card_name_ja","card_number","card_number_status","image_url","image_set_code_candidate","rarity_code_candidate","official_detail_url","left_box_text"],
+ "cards.csv":["official_card_id","card_name_ja","card_number","card_number_status","product_link_status","image_url","image_set_code_candidate","rarity_code_candidate","official_detail_url","left_box_text"],
  "card_products.csv":["official_card_id","product_name","product_url","normalized_url","link_path"],
  "card_campaigns.csv":["official_card_id","campaign_name","campaign_url","link_path"],
  "card_purchase_links.csv":["official_card_id","purchase_link_name","purchase_url","normalized_url","link_path"],
